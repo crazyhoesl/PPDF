@@ -80,7 +80,7 @@ PPDF/
 └── docs/                               # GitHub Pages root
     ├── index.html
     ├── app.js                          # rendu du site
-    ├── style.css                       # design Mercedes-inspiré
+    ├── style.css                       # design Mercedes-inspiré, dashboard compact
     └── i18n.js                         # FR, EN, DE, IT, ES
 ```
 

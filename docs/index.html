@@ -34,58 +34,61 @@
   <nav class="lang-switch" id="langSwitch" aria-label="Language"></nav>
 </header>
 
+<nav class="section-nav" aria-label="Sections">
+  <div class="section-nav-inner">
+    <a href="#today" data-i18n="nav_today">Aujourd'hui</a>
+    <a href="#trend" data-i18n="nav_trend">Tendance</a>
+    <a href="#history" data-i18n="nav_history">Chronologie</a>
+    <a href="#tally-section" data-i18n="nav_tally">Décompte</a>
+    <a href="#method" data-i18n="nav_method">Méthode</a>
+  </div>
+</nav>
+
 <main>
 
   <section class="hero">
     <h1 class="hero-question" data-i18n="hero_question">Qui sera le prochain président de la France ?</h1>
-
-    <div id="consensus" class="consensus" aria-live="polite"></div>
-
     <p class="hero-lede" data-i18n="hero_lede">Chaque jour, plusieurs IA répondent à la même question. Voici ce qu'elles pensent.</p>
 
-    <div class="countdown" aria-live="polite">
-      <div class="countdown-label" data-i18n="countdown_label">2<sup>e</sup> tour — 25 avril 2027</div>
-      <div class="countdown-values">
-        <div class="cd-block"><span class="cd-num" id="cdDays">—</span><span class="cd-unit" data-i18n="unit_days">jours</span></div>
-        <div class="cd-sep">:</div>
-        <div class="cd-block"><span class="cd-num" id="cdHours">—</span><span class="cd-unit" data-i18n="unit_hours">heures</span></div>
-        <div class="cd-sep">:</div>
-        <div class="cd-block"><span class="cd-num" id="cdMinutes">—</span><span class="cd-unit" data-i18n="unit_minutes">minutes</span></div>
-        <div class="cd-sep">:</div>
-        <div class="cd-block"><span class="cd-num" id="cdSeconds">—</span><span class="cd-unit" data-i18n="unit_seconds">secondes</span></div>
+    <div class="hero-grid">
+      <div id="consensus" class="consensus" aria-live="polite"></div>
+
+      <div class="hero-side">
+        <div class="countdown" aria-live="polite">
+          <div class="countdown-label" data-i18n="countdown_label">2<sup>e</sup> tour — 25 avril 2027</div>
+          <div class="countdown-values">
+            <div class="cd-block"><span class="cd-num" id="cdDays">—</span><span class="cd-unit" data-i18n="unit_days">jours</span></div>
+            <div class="cd-sep">:</div>
+            <div class="cd-block"><span class="cd-num" id="cdHours">—</span><span class="cd-unit" data-i18n="unit_hours">heures</span></div>
+            <div class="cd-sep">:</div>
+            <div class="cd-block"><span class="cd-num" id="cdMinutes">—</span><span class="cd-unit" data-i18n="unit_minutes">minutes</span></div>
+            <div class="cd-sep">:</div>
+            <div class="cd-block"><span class="cd-num" id="cdSeconds">—</span><span class="cd-unit" data-i18n="unit_seconds">secondes</span></div>
+          </div>
+        </div>
+        <div class="next-poll" id="nextPoll" aria-live="polite"></div>
       </div>
     </div>
-
-    <div class="next-poll" id="nextPoll" aria-live="polite"></div>
   </section>
 
-  <section class="section">
-    <div class="section-head">
-      <h2 data-i18n="prompt_title">Le prompt envoyé aux IA</h2>
-      <p class="meta" data-i18n="prompt_meta">Chaque jour, cet exact message est envoyé en anglais aux 5 modèles. En anglais car c'est la langue de travail de la plupart des modèles.</p>
-    </div>
-    <details class="prompt-box">
-      <summary class="prompt-summary">
-        <span data-i18n="prompt_toggle">Afficher le prompt complet</span>
-        <span class="prompt-chevron" aria-hidden="true">›</span>
-      </summary>
-      <pre class="prompt-text" id="promptText" aria-label="Prompt text"></pre>
-      <div class="prompt-footnote" data-i18n="prompt_footnote">Le texte ci-dessous est toujours envoyé en anglais aux modèles. La traduction affichée ici est uniquement pour la lisibilité.</div>
-    </details>
-  </section>
-
-  <section class="section">
+  <section class="section" id="today">
     <div class="section-head">
       <h2 data-i18n="latest_title">Dernier sondage IA</h2>
-      <p class="meta" id="latestMeta">—</p>
+      <p class="meta"><span id="latestMeta">—</span> · <span data-i18n="latest_hint">Cliquez sur une ligne pour voir le raisonnement.</span></p>
     </div>
-    <div id="latestGrid" class="latest-grid"></div>
+    <div id="latestGrid" class="poll-table"></div>
   </section>
 
-  <section class="section">
-    <div class="section-head">
-      <h2 data-i18n="consensus_chart_title">Part des IA par candidat</h2>
-      <p class="meta" data-i18n="consensus_chart_meta">La part des IA qui prédisent chaque candidat, jour après jour.</p>
+  <section class="section" id="trend">
+    <div class="section-head section-head-row">
+      <div>
+        <h2 data-i18n="consensus_chart_title">Part des IA par candidat</h2>
+        <p class="meta" id="consensusChartMeta"></p>
+      </div>
+      <div class="seg-toggle" id="chartMode" role="group">
+        <button type="button" data-mode="avg" class="active" data-i18n="chart_mode_avg">Moyenne 7 jours</button>
+        <button type="button" data-mode="daily" data-i18n="chart_mode_daily">Par jour</button>
+      </div>
     </div>
     <div class="consensus-chart-wrap">
       <div class="consensus-chart-grid">
@@ -98,7 +101,7 @@
     </div>
   </section>
 
-  <section class="section">
+  <section class="section" id="history">
     <div class="section-head">
       <h2 data-i18n="timeline_title">Chronologie des prédictions</h2>
       <p class="meta" data-i18n="timeline_meta">Chaque ligne représente une IA. Cliquez sur un point pour voir la réponse.</p>
@@ -109,12 +112,27 @@
     <div id="timelineDetail" class="timeline-detail" hidden></div>
   </section>
 
-  <section class="section">
+  <section class="section" id="tally-section">
     <div class="section-head">
       <h2 data-i18n="tally_title">Décompte global</h2>
       <p class="meta" data-i18n="tally_meta">Toutes les prédictions, toutes IA confondues, depuis le début.</p>
     </div>
     <div id="tally" class="tally"></div>
+  </section>
+
+  <section class="section" id="method">
+    <div class="section-head">
+      <h2 data-i18n="prompt_title">Le prompt envoyé aux IA</h2>
+      <p class="meta" data-i18n="prompt_meta">Chaque jour, cet exact message est envoyé en anglais aux 5 modèles.</p>
+    </div>
+    <details class="prompt-box">
+      <summary class="prompt-summary">
+        <span data-i18n="prompt_toggle">Afficher le prompt complet</span>
+        <span class="prompt-chevron" aria-hidden="true">›</span>
+      </summary>
+      <pre class="prompt-text" id="promptText" aria-label="Prompt text"></pre>
+      <div class="prompt-footnote" data-i18n="prompt_footnote"></div>
+    </details>
   </section>
 
 </main>
