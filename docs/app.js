@@ -9,9 +9,9 @@
 const TARGET = new Date('2027-04-25T18:00:00Z'); // 20:00 Paris CEST
 
 const CANDIDATES = {
-  bardella:   { name: 'Jordan Bardella',     party: 'RN',          color: '#0d3b72', wiki: 'Jordan_Bardella' },
-  lepen:      { name: 'Marine Le Pen',       party: 'RN',          color: '#13477a', wiki: 'Marine_Le_Pen' },
-  philippe:   { name: 'Édouard Philippe',    party: 'Horizons',    color: '#1e88e5', wiki: '%C3%89douard_Philippe' },
+  bardella:   { name: 'Jordan Bardella',     party: 'RN',          color: '#3b6fe0', wiki: 'Jordan_Bardella' },
+  lepen:      { name: 'Marine Le Pen',       party: 'RN',          color: '#9db8f5', wiki: 'Marine_Le_Pen' },
+  philippe:   { name: 'Édouard Philippe',    party: 'Horizons',    color: '#14b8a6', wiki: '%C3%89douard_Philippe' },
   attal:      { name: 'Gabriel Attal',       party: 'Renaissance', color: '#8b5cf6', wiki: 'Gabriel_Attal' },
   darmanin:   { name: 'Gérald Darmanin',     party: 'Renaissance', color: '#a78bfa', wiki: 'G%C3%A9rald_Darmanin' },
   lecornu:    { name: 'Sébastien Lecornu',   party: 'Renaissance', color: '#b794f4', wiki: 'S%C3%A9bastien_Lecornu' },
@@ -131,6 +131,8 @@ let currentLang = window.PPDF_DETECT_LANG();
 let latestData = null;
 let historyIndex = [];
 let allSnapshots = [];
+let chartMode = localStorage.getItem('ppdf-chart-mode') === 'daily' ? 'daily' : 'avg';
+const SMOOTH_DAYS = 7;
 
 // ── i18n ─────────────────────────────────────────────────────────────
 function t(key) {
@@ -370,13 +372,13 @@ function renderConsensus(snapshot) {
   });
 }
 
-// ── Latest grid ──────────────────────────────────────────────────────
+// ── Latest poll (compact table, reasoning on demand) ───────────────
 function renderLatest(snapshot) {
   const grid = document.getElementById('latestGrid');
   const meta = document.getElementById('latestMeta');
 
   if (!snapshot || !snapshot.results?.length) {
-    grid.innerHTML = `<div class="provider-card"><p class="meta">${t('latest_none')}</p></div>`;
+    grid.innerHTML = `<p class="meta">${t('latest_none')}</p>`;
     meta.textContent = '';
     return;
   }
@@ -387,62 +389,55 @@ function renderLatest(snapshot) {
 
   grid.innerHTML = '';
   activeResults(snapshot).forEach((r, idx) => {
-    const card = document.createElement('div');
-    card.className = 'provider-card';
+    const row = document.createElement('details');
+    row.className = 'poll-row';
 
     const cand = candidateInfo(r.candidate_id || 'unknown');
     const isNoOpinion = r.candidate_id === 'no_opinion';
     const isUnknown = r.candidate_id === 'unknown';
-    if (isNoOpinion) card.classList.add('card-no-opinion');
-    else if (isUnknown) card.classList.add('card-unknown');
+    if (!r.ok) row.classList.add('poll-row-error');
+    else if (isNoOpinion || isUnknown) row.classList.add('poll-row-muted');
 
     const nameToShow = !r.ok ? t('no_answer')
                      : isNoOpinion ? t('no_opinion_label')
                      : (r.candidate || cand.name);
-
-    const statusLabel = !r.ok ? 'ERR'
-                      : isNoOpinion ? '○'
-                      : isUnknown ? '?'
-                      : 'OK';
-    const statusClass = !r.ok ? 'error'
-                      : isNoOpinion ? 'neutral'
-                      : isUnknown ? 'neutral'
-                      : 'ok';
-
-    const confLabel = r.confidence ? t('conf_' + r.confidence) : '—';
-    const showParty = r.ok && isRealCandidate(r.candidate_id);
+    const party = r.ok && isRealCandidate(r.candidate_id) ? cand.party
+                : isUnknown && r.ok ? t('unrecognized_note') : '';
+    const confLabel = r.confidence ? t('conf_' + r.confidence) : '';
     const avatarId = `cardAvatar-${idx}`;
     const avatarBg = isNoOpinion ? 'transparent' : cand.color;
-
     const avatarHtml = r.ok
-      ? `<span class="candidate-avatar candidate-avatar-sm" id="${avatarId}" style="background: ${avatarBg}; border-color: ${cand.color}"></span>`
-      : '';
+      ? `<span class="candidate-avatar candidate-avatar-row" id="${avatarId}" style="background: ${avatarBg}; border-color: ${cand.color}"></span>`
+      : `<span class="candidate-avatar candidate-avatar-row candidate-avatar-empty"></span>`;
+    const route = r.ok && r.route === 'openrouter'
+      ? ` · <span class="provider-route" title="${escapeHtml(r.direct_error || '')}">via OpenRouter</span>` : '';
+    const reasoning = r.ok
+      ? escapeHtml(r.reasoning || (isNoOpinion ? t('no_opinion_reason') : ''))
+      : `<span class="error-msg">${escapeHtml(r.error || '')}</span>`;
 
-    card.innerHTML = `
-      <div class="provider-head">
-        <div class="provider-meta">
-          <div class="provider-name">${escapeHtml(r.name)}</div>
-          <div class="provider-model" title="${escapeHtml(r.model || '')}">${escapeHtml(r.model || '')}</div>
-          ${r.ok && r.route === 'openrouter' ? `<div class="provider-route" title="${escapeHtml(r.direct_error || '')}">via OpenRouter</div>` : ''}
-        </div>
-        <div class="provider-status ${statusClass}">${statusLabel}</div>
-      </div>
-      <div class="candidate-block">
-        ${avatarHtml}
-        <div class="candidate-text">
-          <div class="candidate-name">${escapeHtml(nameToShow)}</div>
-          ${showParty ? `<div class="candidate-party">${cand.party}</div>` : ''}
-          ${isUnknown && r.ok ? `<div class="candidate-party">${t('unrecognized_note')}</div>` : ''}
-        </div>
-      </div>
-      ${r.ok && !isNoOpinion
-        ? `<div class="confidence ${r.confidence || ''}">${t('confidence')}: ${confLabel} <span class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span></div>`
-        : ''}
-      <div class="reasoning">
-        ${r.ok ? escapeHtml(r.reasoning || (isNoOpinion ? t('no_opinion_reason') : '')) : `<span class="error-msg">${escapeHtml(r.error || '')}</span>`}
-      </div>
+    row.innerHTML = `
+      <summary class="poll-summary">
+        <span class="pr-ai">
+          <span class="provider-name">${escapeHtml(r.name)}</span>
+          <span class="provider-model" title="${escapeHtml(r.model || '')}">${escapeHtml(r.model || '')}${route}</span>
+        </span>
+        <span class="pr-pick">
+          ${avatarHtml}
+          <span class="pr-pick-text">
+            <span class="candidate-name">${escapeHtml(nameToShow)}</span>
+            ${party ? `<span class="candidate-party">${escapeHtml(party)}</span>` : ''}
+          </span>
+        </span>
+        <span class="pr-conf">
+          ${r.ok && !isNoOpinion && r.confidence
+            ? `<span class="confidence ${r.confidence}" title="${escapeHtml(t('confidence'))}: ${escapeHtml(confLabel)}"><span class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span><span class="conf-label">${escapeHtml(confLabel)}</span></span>`
+            : ''}
+        </span>
+        <span class="pr-chev" aria-hidden="true">›</span>
+      </summary>
+      <div class="pr-reason">${reasoning}</div>
     `;
-    grid.appendChild(card);
+    grid.appendChild(row);
     if (r.ok && !isNoOpinion && cand.wiki) {
       attachCandidateImage(document.getElementById(avatarId), cand);
     }
@@ -508,6 +503,28 @@ function renderConsensusChart() {
     });
   }
 
+  // 2b) Optional smoothing: trailing rolling mean over SMOOTH_DAYS days.
+  // With only five AIs every daily share moves in 20 % steps, which makes the
+  // raw lines jump constantly. The average shows the actual drift.
+  if (chartMode === 'avg' && days.length > 1) {
+    for (const id of seenCandidates) {
+      const raw = series[id];
+      series[id] = raw.map((p, i) => {
+        const win = raw.slice(Math.max(0, i - SMOOTH_DAYS + 1), i + 1);
+        const count = win.reduce((s, q) => s + q.count, 0);
+        const total = win.reduce((s, q) => s + q.total, 0);
+        return { ...p, share: total > 0 ? count / total : 0, count, total };
+      });
+    }
+  }
+
+  const metaEl = document.getElementById('consensusChartMeta');
+  if (metaEl) metaEl.textContent = t(chartMode === 'avg' ? 'consensus_chart_meta_avg' : 'consensus_chart_meta_daily');
+  document.querySelectorAll('#chartMode button').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === chartMode);
+    btn.setAttribute('aria-pressed', btn.dataset.mode === chartMode ? 'true' : 'false');
+  });
+
   // 3) Rank candidates by most-recent share, then by total votes
   const lastDay = days[days.length - 1];
   const ranked = Array.from(seenCandidates)
@@ -527,7 +544,11 @@ function renderConsensusChart() {
 
   // 4) Render SVG
   // For a single data point, we pad the x-axis so the single dot sits nicely.
-  const W = 800, H = 320, PAD_L = 40, PAD_R = 20, PAD_T = 20, PAD_B = 40;
+  // Render at the real container width so text is not scaled down on phones.
+  const W = Math.max(300, Math.round(chartEl.clientWidth || 800));
+  const H = W < 560 ? 220 : 300;
+  const PAD_L = 8, PAD_R = 40, PAD_T = 14, PAD_B = 30;
+  chartEl.dataset.renderedWidth = String(W);
   const innerW = W - PAD_L - PAD_R;
   const innerH = H - PAD_T - PAD_B;
 
@@ -551,14 +572,18 @@ function renderConsensusChart() {
   }).join('');
 
   // X-axis ticks (up to 5)
-  const tickCount = Math.min(5, days.length);
+  const tickCount = Math.min(W < 560 ? 3 : 5, days.length);
   const tickStep = Math.max(1, Math.floor(days.length / tickCount));
   const xTicks = [];
+  const minGapPx = 70;
+  const lastX = xScale(new Date(days[days.length - 1] + 'T12:00:00Z').getTime());
   for (let i = 0; i < days.length; i += tickStep) {
+    // Skip regular ticks that would collide with the always-shown last label
+    if (days.length > 1 && lastX - xScale(new Date(days[i] + 'T12:00:00Z').getTime()) < minGapPx) continue;
     const d = new Date(days[i] + 'T12:00:00Z');
     const label = new Intl.DateTimeFormat(currentLang, { day: 'numeric', month: 'short' }).format(d);
     const x = xScale(d.getTime());
-    xTicks.push(`<text x="${x}" y="${H - 10}" class="chart-x-label">${escapeHtml(label)}</text>`);
+    xTicks.push(`<text x="${x}" y="${H - 10}" class="chart-x-label${i === 0 ? ' chart-x-label-first' : ''}">${escapeHtml(label)}</text>`);
   }
   // Always include last day
   if (days.length > 1) {
@@ -600,7 +625,7 @@ function renderConsensusChart() {
     });
   }
 
-  const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Consensus chart">
+  const svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Consensus chart">
     ${gridLines}
     ${xTicks.join('')}
     ${linePaths.join('')}
@@ -615,7 +640,10 @@ function renderConsensusChart() {
     const cand = candidateInfo(id);
     const points = series[id];
     const last = points[points.length - 1];
-    const prev = points.length > 1 ? points[points.length - 2] : null;
+    // Daily mode compares with the previous day; the 7-day average compares
+    // with a week ago (day-to-day moves of an average are close to zero).
+    const back = chartMode === 'avg' ? SMOOTH_DAYS : 1;
+    const prev = points.length > back ? points[points.length - 1 - back] : null;
     const shareNow = last ? last.share : 0;
     const sharePrev = prev ? prev.share : shareNow;
     const delta = shareNow - sharePrev;
@@ -635,7 +663,7 @@ function renderConsensusChart() {
         </div>
         <div class="legend-right">
           <span class="legend-share">${Math.round(shareNow * 100)}%</span>
-          <span class="legend-trend ${arrowClass}">${arrow} ${Math.abs(Math.round(delta * 100))}%</span>
+          <span class="legend-trend ${arrowClass}" title="${escapeHtml(t(chartMode === 'avg' ? 'trend_vs_week' : 'trend_vs_day'))}">${arrow} ${Math.abs(Math.round(delta * 100))}%</span>
         </div>
       </div>`;
   }).join('');
@@ -768,6 +796,8 @@ function renderConsensusChart() {
 }
 
 // ── Timeline ─────────────────────────────────────────────────────────
+// One row per AI, one cell per calendar day (latest run of that day).
+// Cells instead of overlapping round dots keep 200+ days readable.
 function renderTimeline() {
   const tl = document.getElementById('timeline');
   tl.innerHTML = '';
@@ -788,9 +818,22 @@ function renderTimeline() {
     }
   }
 
-  const first = new Date(allSnapshots[0].timestamp).getTime();
-  const last  = Date.now();
-  const span  = Math.max(1, last - first);
+  // Latest snapshot per calendar day
+  const byDay = {};
+  for (const snap of allSnapshots) {
+    const day = snap.date || snap.timestamp?.slice(0, 10);
+    if (!day) continue;
+    if (!byDay[day] || snap.timestamp > byDay[day].timestamp) byDay[day] = snap;
+  }
+  const firstDay = Object.keys(byDay).sort()[0];
+  const lastDay = Object.keys(byDay).sort().pop();
+  const days = [];
+  for (let d = new Date(firstDay + 'T12:00:00Z'); d.toISOString().slice(0, 10) <= lastDay; d.setUTCDate(d.getUTCDate() + 1)) {
+    days.push(d.toISOString().slice(0, 10));
+  }
+  const n = days.length;
+  const dayIndex = Object.fromEntries(days.map((d, i) => [d, i]));
+  const dateFmtShort = new Intl.DateTimeFormat(currentLang, { day: 'numeric', month: 'short', year: 'numeric' });
 
   for (const pid of providerIds) {
     const row = document.createElement('div');
@@ -804,85 +847,87 @@ function renderTimeline() {
 
     const track = document.createElement('div');
     track.className = 'tl-track';
+    track.style.setProperty('--days', String(n));
 
-    // Switch markers for this provider (vertical line + custom tooltip).
-    // Entries without `providers` (prompt changes) render on every row.
-    for (const sw of MODEL_SWITCHES) {
-      if (sw.providers && !sw.providers.includes(pid)) continue;
-      const swTime = new Date(sw.date + 'T00:00:00Z').getTime();
-      // Only draw if it falls within the visible time span
-      if (swTime < first || swTime > last) continue;
-      const sx = ((swTime - first) / span) * 100;
-      const marker = document.createElement('div');
-      marker.className = 'tl-switch';
-      if (sw.type === 'prompt') marker.classList.add('tl-switch-prompt');
-      // Near the edges the centered bubble would clip — align it inward.
-      if (sx > 78) marker.classList.add('tip-left');
-      else if (sx < 22) marker.classList.add('tip-right');
-      marker.style.left = `${sx}%`;
-      const dateFmt = new Intl.DateTimeFormat(currentLang, { day: 'numeric', month: 'short', year: 'numeric' });
-      const dateStr = dateFmt.format(new Date(sw.date + 'T12:00:00Z'));
-      const swLabel = sw.labelKey ? t(sw.labelKey) : sw.label;
-      marker.innerHTML = `<span class="tl-switch-tip" role="tooltip">
-        <span class="tl-switch-tip-date">${escapeHtml(dateStr)}</span>
-        <span class="tl-switch-tip-label">${escapeHtml(swLabel)}</span>
-      </span>`;
-      track.appendChild(marker);
+    for (const day of days) {
+      const snap = byDay[day];
+      const result = snap ? activeResults(snap).find(r => r.provider === pid) : null;
+      const cell = document.createElement(result && result.ok ? 'button' : 'span');
+      cell.className = 'tl-cell';
+      if (!result || !result.ok) {
+        cell.classList.add('tl-cell-empty');
+        track.appendChild(cell);
+        continue;
+      }
+      const cand = candidateInfo(result.candidate_id || 'unknown');
+      if (result.candidate_id === 'no_opinion') cell.classList.add('tl-cell-hollow');
+      if (result.candidate_id === 'unknown') cell.classList.add('tl-cell-unknown');
+      cell.type = 'button';
+      cell.style.setProperty('--c', cand.color);
+      const displayName = result.candidate_id === 'no_opinion' ? t('no_opinion_label') : (result.candidate || cand.name);
+      cell.title = `${dateFmtShort.format(new Date(day + 'T12:00:00Z'))}: ${displayName}`;
+      cell.setAttribute('aria-label', cell.title);
+      cell.dataset.timestamp = snap.timestamp;
+      cell.dataset.provider = pid;
+      cell.addEventListener('click', () => showDetail(snap, result));
+      track.appendChild(cell);
     }
 
-    for (const snap of allSnapshots) {
-      const result = activeResults(snap).find(r => r.provider === pid);
-      if (!result || !result.ok) continue;
-      const cand = candidateInfo(result.candidate_id || 'unknown');
-      const pointTime = new Date(snap.timestamp).getTime();
-      const x = ((pointTime - first) / span) * 100;
-
-      const dot = document.createElement('button');
-      dot.className = 'tl-point';
-      if (result.candidate_id === 'no_opinion') dot.classList.add('tl-point-hollow');
-      if (result.candidate_id === 'unknown') dot.classList.add('tl-point-unknown');
-      dot.style.left = `${x}%`;
-      dot.style.borderColor = cand.color;
-      if (result.candidate_id !== 'no_opinion') dot.style.background = cand.color;
-
-      const displayName = result.candidate_id === 'no_opinion' ? t('no_opinion_label') : result.candidate;
-      dot.title = `${new Date(snap.timestamp).toLocaleString(currentLang)} — ${displayName}`;
-      dot.setAttribute('aria-label', dot.title);
-      dot.dataset.timestamp = snap.timestamp;
-      dot.dataset.provider = pid;
-      dot.addEventListener('click', () => showDetail(snap, result));
-      track.appendChild(dot);
-
-      // Attach candidate image to the timeline dot
-      if (result.candidate_id && isRealCandidate(result.candidate_id) && cand.wiki) {
-        attachCandidateImage(dot, cand);
-      }
+    // Model / prompt switch markers
+    for (const sw of MODEL_SWITCHES) {
+      if (sw.providers && !sw.providers.includes(pid)) continue;
+      const idx = dayIndex[sw.date];
+      if (idx == null) continue;
+      const marker = document.createElement('span');
+      marker.className = 'tl-switch';
+      if (sw.type === 'prompt') marker.classList.add('tl-switch-prompt');
+      marker.style.left = `${(idx / n) * 100}%`;
+      marker.title = `${dateFmtShort.format(new Date(sw.date + 'T12:00:00Z'))}: ${sw.labelKey ? t(sw.labelKey) : sw.label}`;
+      track.appendChild(marker);
     }
 
     row.appendChild(track);
     tl.appendChild(row);
   }
 
+  // Axis with month ticks
   const axis = document.createElement('div');
   axis.className = 'tl-axis';
-  const fmt = new Intl.DateTimeFormat(currentLang, { day: 'numeric', month: 'short', year: '2-digit' });
-  axis.innerHTML = `<span>${fmt.format(new Date(first))}</span><span>${fmt.format(new Date(last))}</span>`;
+  const monthFmt = new Intl.DateTimeFormat(currentLang, { month: 'short' });
+  const ticks = days
+    .map((d, i) => ({ d, i }))
+    .filter(({ d, i }) => d.endsWith('-01') && i > 3)
+    .map(({ d, i }) => `<span class="tl-axis-tick" style="left:${(i / n) * 100}%">${escapeHtml(monthFmt.format(new Date(d + 'T12:00:00Z')))}</span>`)
+    .join('');
+  axis.innerHTML = `<div class="tl-axis-track">${ticks}</div>`;
   tl.appendChild(axis);
 
-  // Model-switch legend — explains the dashed vertical markers
-  const visibleSwitches = MODEL_SWITCHES.filter(sw => {
-    const swTime = new Date(sw.date + 'T00:00:00Z').getTime();
-    return swTime >= first && swTime <= last;
-  });
+  // Colour key: candidates that appear in the timeline
+  const seen = new Map();
+  for (const day of days) {
+    const snap = byDay[day];
+    if (!snap) continue;
+    for (const r of activeResults(snap)) if (r.ok) seen.set(r.candidate_id || 'unknown', (seen.get(r.candidate_id || 'unknown') || 0) + 1);
+  }
+  const key = document.createElement('div');
+  key.className = 'tl-key';
+  key.innerHTML = [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => {
+    const cand = candidateInfo(id);
+    const name = id === 'no_opinion' ? t('no_opinion_label') : id === 'unknown' ? t('unrecognized_label') : cand.name;
+    return `<span class="tl-key-item"><span class="tl-key-swatch${id === 'no_opinion' ? ' hollow' : ''}" style="--c:${cand.color}"></span>${escapeHtml(name)}</span>`;
+  }).join('');
+  tl.appendChild(key);
+
+  // Model-switch legend
+  const visibleSwitches = MODEL_SWITCHES.filter(sw => dayIndex[sw.date] != null);
   if (visibleSwitches.length) {
     const legend = document.createElement('div');
     legend.className = 'tl-switch-legend';
-    const dateFmt = new Intl.DateTimeFormat(currentLang, { day: 'numeric', month: 'short', year: 'numeric' });
     const items = visibleSwitches.map(sw => {
-      const d = dateFmt.format(new Date(sw.date + 'T12:00:00Z'));
+      const d = dateFmtShort.format(new Date(sw.date + 'T12:00:00Z'));
       const swLabel = sw.labelKey ? t(sw.labelKey) : sw.label;
       const swatchCls = sw.type === 'prompt' ? 'tl-switch-swatch tl-switch-swatch-prompt' : 'tl-switch-swatch';
-      return `<span class="tl-switch-item"><span class="${swatchCls}"></span>${escapeHtml(d)} — ${escapeHtml(swLabel)}</span>`;
+      return `<span class="tl-switch-item"><span class="${swatchCls}"></span>${escapeHtml(d)}: ${escapeHtml(swLabel)}</span>`;
     }).join('');
     legend.innerHTML = `<span class="tl-switch-legend-title">${escapeHtml(t('switch_legend'))}</span>${items}`;
     tl.appendChild(legend);
@@ -890,8 +935,8 @@ function renderTimeline() {
 }
 
 function showDetail(snap, result) {
-  document.querySelectorAll('.tl-point').forEach(p => p.classList.remove('selected'));
-  const sel = document.querySelector(`.tl-point[data-timestamp="${snap.timestamp}"][data-provider="${result.provider}"]`);
+  document.querySelectorAll('.tl-cell.selected').forEach(p => p.classList.remove('selected'));
+  const sel = document.querySelector(`.tl-cell[data-timestamp="${snap.timestamp}"][data-provider="${result.provider}"]`);
   if (sel) sel.classList.add('selected');
 
   const cand = candidateInfo(result.candidate_id || 'unknown');
@@ -1002,4 +1047,34 @@ function escapeHtml(s) {
   renderConsensusChart();
   renderTimeline();
   renderTally();
+
+  document.querySelectorAll('#chartMode button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      chartMode = btn.dataset.mode === 'daily' ? 'daily' : 'avg';
+      try { localStorage.setItem('ppdf-chart-mode', chartMode); } catch {}
+      renderConsensusChart();
+    });
+  });
+
+  // Highlight the nav link of the section currently in view
+  const navLinks = [...document.querySelectorAll('.section-nav a')];
+  if ('IntersectionObserver' in window && navLinks.length) {
+    const io = new IntersectionObserver(entries => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        navLinks.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id));
+      }
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    navLinks.forEach(a => { const sec = document.querySelector(a.getAttribute('href')); if (sec) io.observe(sec); });
+  }
+
+  // The chart is drawn at the container's pixel width, so redraw on resize.
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      const el = document.getElementById('consensusChart');
+      if (el && el.dataset.renderedWidth !== String(Math.max(300, Math.round(el.clientWidth)))) renderConsensusChart();
+    }, 150);
+  });
 })();
